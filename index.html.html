@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Home expiry tracker</title>
+<meta name="claude:search" content="A household expiry date tracker for medicines, food and makeup. Add items with their expiry date, see what is expired or expiring soon, and set a Google Calendar reminder for the day before.">
+<style>
+:root{color-scheme:light;--bg:#eef3f1;--card:#fff;--ink:#14302b;--mute:#4d6560;--line:#c5d4d0;--main:#0f6b5c;--on:#fff;--bad:#b3261e;--soon:#9a5b00;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1c1a;--card:#182b27;--ink:#e8f2ef;--mute:#a3bbb5;--line:#34504a;--main:#5cc8b2;--on:#06201b;--bad:#ff8a80;--soon:#f2b84b}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1c1a;--card:#182b27;--ink:#e8f2ef;--mute:#a3bbb5;--line:#34504a;--main:#5cc8b2;--on:#06201b;--bad:#ff8a80;--soon:#f2b84b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:20px 16px 40px}
+h1{margin:0 0 4px;font-size:1.8rem}
+p{margin:4px 0;color:var(--mute)}
+input,select,button,.btn{font:inherit;min-height:48px;border-radius:10px;border:2px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px}
+label{display:block;font-weight:600;margin-top:10px}
+label input,label select{width:100%;font-weight:400}
+.primary{background:var(--main);border-color:var(--main);color:var(--on);font-weight:700}
+form .primary{width:100%;margin-top:14px}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:24px 0 12px}
+nav button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#alert{font-weight:700;color:var(--ink);margin-top:14px}
+li{list-style:none;background:var(--card);border-left:10px solid var(--main);border-radius:8px;padding:12px 14px;margin-bottom:10px;overflow-wrap:anywhere}
+ul{padding:0}
+li.soon{border-color:var(--soon)}li.bad{border-color:var(--bad)}
+.soon .when{color:var(--soon)}.bad .when{color:var(--bad)}
+.when{font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.btn{text-decoration:none;display:inline-flex;align-items:center}
+:focus-visible{outline:3px solid var(--main);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<h1>Home expiry tracker</h1>
+<p>Add an item, then tap “Set reminder” to get an alert the day before it expires.</p>
+<div id="alert" role="status"></div>
+
+<form id="f">
+<label>Name <input id="name" required placeholder="e.g. Cough syrup"></label>
+<label>Type <select id="cat"><option>Medicines</option><option>Food</option><option>Makeup</option></select></label>
+<label>Expiry date <input id="date" type="date" required></label>
+<p>If only the month is printed, check the pack or ask a pharmacist which day to use. To be safe, pick the 1st.</p>
+<button class="primary">Add item</button>
+</form>
+
+<nav id="tabs"></nav>
+<ul id="list"></ul>
+</main>
+<script>
+const KEY='expiry-items';
+let items=[],tab='All';
+try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
+const parse=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const days=s=>{const t=new Date();t.setHours(0,0,0,0);return Math.round((parse(s)-t)/864e5)};
+const stamp=d=>''+d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');
+function save(){try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){$('alert').textContent='Could not save on this device.'}}
+function calendarLink(i){
+  const d=parse(i.date);d.setDate(d.getDate()-1);
+  const q=new URLSearchParams({action:'TEMPLATE',text:i.name+' expires tomorrow',dates:stamp(d)+'T090000/'+stamp(d)+'T091500',details:i.cat+'. Expiry date: '+parse(i.date).toDateString()});
+  return 'https://calendar.google.com/calendar/render?'+q;
+}
+function render(){
+  $('tabs').replaceChildren(...['All','Medicines','Food','Makeup'].map(c=>{
+    const b=el('button',c+' ('+items.filter(i=>c==='All'||i.cat===c).length+')');
+    b.setAttribute('aria-pressed',c===tab);b.onclick=()=>{tab=c;render()};return b;
+  }));
+  const bad=items.filter(i=>days(i.date)<0).length, soon=items.filter(i=>days(i.date)>=0&&days(i.date)<=1).length;
+  $('alert').textContent=(bad||soon)?`Check now: ${bad} expired, ${soon} expiring today or tomorrow.`:'';
+  const shown=items.filter(i=>tab==='All'||i.cat===tab).sort((a,b)=>a.date.localeCompare(b.date));
+  $('list').replaceChildren(...shown.map(i=>{
+    const n=days(i.date), li=el('li','',n<0?'bad':n<=30?'soon':''), row=el('div','','row');
+    li.append(el('strong',i.name),el('p',i.cat+', '+parse(i.date).toDateString()),
+      el('div',n<0?'Expired. Do not use.':n===0?'Expires today':n===1?'Expires tomorrow':'Expires in '+n+' days','when'));
+    if(n>1){const a=el('a','Set reminder','btn primary');a.href=calendarLink(i);a.target='_blank';a.rel='noopener';row.append(a)}
+    const del=el('button','Remove');
+    del.onclick=()=>{if(del.textContent==='Remove'){del.textContent='Tap again to remove';return}items=items.filter(x=>x!==i);save();render()};
+    row.append(del);li.append(row);return li;
+  }));
+  if(!shown.length)$('list').append(el('li','Nothing here yet. Add your first item above.'));
+}
+$('f').onsubmit=e=>{e.preventDefault();const name=$('name').value.trim();if(!name)return;items.push({name,cat:$('cat').value,date:$('date').value});save();e.target.reset();render()};
+render();
+</script>
+</body>
+</html>
